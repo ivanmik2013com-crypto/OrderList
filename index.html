@@ -46,11 +46,30 @@ h1{color:var(--go)}
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Список и история хранятся в этом браузере (localStorage)
+const KEY = 'spisok';
+function read() {
+  const d = JSON.parse(localStorage.getItem(KEY) || '{}');
+  return { items: d.items || [], history: d.history || [], next: d.next || 1 };
+}
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api/' + path, { method, headers: {'Content-Type':'application/json'}, body: body && JSON.stringify(body) });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error);
-  return data;
+  const d = read();
+  const [what, id] = path.split('/');
+  if (method === 'GET' && what === 'products') return d.items.sort((a, b) => a.done - b.done || b.id - a.id);
+  if (method === 'GET') return d.history.sort((a, b) => b.times - a.times || a.name.localeCompare(b.name)).slice(0, 30);
+  if (method === 'POST') {
+    const name = String(body.name || '').trim().slice(0, 100);
+    const qty = String(body.qty || '').trim().slice(0, 30);
+    if (!name) throw new Error('Напишите название продукта.');
+    d.items.push({ id: d.next++, name, qty, done: false });
+    const old = d.history.find(h => h.name.toLowerCase() === name.toLowerCase());
+    if (old) { old.qty = qty; old.times++; }
+    else d.history.push({ name, qty, times: 1 });
+  }
+  if (method === 'PUT') d.items.forEach(p => { if (p.id === Number(id)) p.done = body.done; });
+  if (method === 'DELETE') d.items = d.items.filter(p => p.id !== Number(id));
+  try { localStorage.setItem(KEY, JSON.stringify(d)); }
+  catch { throw new Error('Не удалось сохранить список в браузере.'); }
 }
 async function load() {
   const items = await api('products');
@@ -91,5 +110,5 @@ $('#list').onclick = run(async e => {
   await load();
 });
 load().catch(e => $('#msg').textContent = e.message);
-setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 10000);
+window.addEventListener('storage', () => load().catch(() => {}));
 </script></body></html>
