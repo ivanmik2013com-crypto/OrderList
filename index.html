@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Список продуктов</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Список">
+<meta name="theme-color" content="#ede4d3">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#ede4d3;--card:#faf6ec;--ink:#173a2c;--mute:#6b6a55;--line:#d9ccb2;--go:#14432f;--on:#f4ecda}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:34rem;padding:1.25rem 1rem;background:var(--bg);color:var(--ink);font:1.05rem/1.4 Rubik,system-ui,sans-serif}
+h1{font-size:2.1rem;margin:0 0 .2rem}
+#count{color:var(--mute);margin:0 0 1rem}
+#add{display:grid;grid-template-columns:1fr 5.5rem 3.2rem;gap:.5rem}
+input,button{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;background:var(--card);padding:.75rem;min-width:0}
+button{cursor:pointer}
+.main{background:var(--go);border-color:var(--go);color:var(--on);font-size:1.5rem;padding:0}
+ul{list-style:none;padding:0;margin:1rem 0;background:var(--card);border-radius:16px;overflow:hidden}
+li{display:flex;align-items:center;gap:.8rem;padding:.7rem .8rem;border-bottom:1px solid var(--line)}
+li:last-child{border:0}
+li span{flex:1;overflow-wrap:anywhere}
+li small{color:var(--mute)}
+.check{width:2.2rem;height:2.2rem;flex:none;border-radius:50%;padding:0;border:2px solid var(--go);color:var(--on)}
+.done .check{background:var(--go)}
+.done span{text-decoration:line-through;color:var(--mute)}
+.del{border:0;background:none;color:var(--mute);padding:.4rem .6rem}
+#msg{color:#8a3b1c}
+h1{color:var(--go)}
+#chips{display:flex;flex-wrap:wrap;gap:.5rem}
+#chips button{padding:.45rem .8rem;border-radius:99px}
+</style></head><body>
+<h1>Список продуктов</h1>
+<p id="msg" role="alert"></p>
+<main>
+  <p id="count"></p>
+  <form id="add">
+    <input name="name" required maxlength="100" placeholder="Продукт" aria-label="Продукт">
+    <input name="qty" maxlength="30" placeholder="Кол-во" aria-label="Количество">
+    <button class="main" aria-label="Добавить">+</button>
+  </form>
+  <ul id="list"></ul>
+  <div id="again" hidden><p>Покупали раньше</p><div id="chips"></div></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api/' + path, { method, headers: {'Content-Type':'application/json'}, body: body && JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+async function load() {
+  const items = await api('products');
+  $('#count').textContent = 'Осталось купить: ' + items.filter(p => !p.done).length;
+  $('#list').innerHTML = items.map(p => `<li class="${p.done ? 'done' : ''}">
+    <button class="check" data-id="${p.id}" data-done="${!p.done}" aria-label="${p.done ? 'Вернуть' : 'Куплено'}">${p.done ? '✓' : ''}</button>
+    <span>${esc(p.name)} <small>${esc(p.qty)}</small></span>
+    <button class="del" data-del="${p.id}" aria-label="Удалить">✕</button></li>`).join('') || '<li>Список пуст. Добавьте первый продукт.</li>';
+  await memory(items);
+}
+let past = [];
+async function memory(items) {
+  past = await api('history');
+  const have = new Set(items.map(p => p.name.toLowerCase()));
+  const rest = past.filter(p => !have.has(p.name.toLowerCase())).slice(0, 12);
+  $('#again').hidden = !rest.length;
+  $('#chips').innerHTML = rest.map(p => `<button data-again="${past.indexOf(p)}">+ ${esc(p.name)}</button>`).join('');
+}
+const run = fn => async e => {
+  e.preventDefault(); $('#msg').textContent = '';
+  try { await fn(e); } catch (err) { $('#msg').textContent = err.message; }
+};
+$('#add').onsubmit = run(async e => {
+  await api('products', 'POST', Object.fromEntries(new FormData(e.target)));
+  e.target.reset(); await load();
+});
+$('#chips').onclick = run(async e => {
+  const p = past[e.target.dataset.again];
+  if (!p) return;
+  await api('products', 'POST', p);
+  await load();
+});
+$('#list').onclick = run(async e => {
+  const { id, done, del } = e.target.dataset;
+  if (id) await api('products/' + id, 'PUT', { done: done === 'true' });
+  else if (del) await api('products/' + del, 'DELETE');
+  else return;
+  await load();
+});
+load().catch(e => $('#msg').textContent = e.message);
+setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 10000);
+</script></body></html>
